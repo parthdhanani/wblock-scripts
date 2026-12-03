@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Little Helpers for wBlock
 // @namespace    local.parth.little-helpers
-// @version      1.4.0
-// @description  Small fixes on every site: hover zoom (rest on an image to see it full size), picture-in-picture for any video (when you switch tab/app, when you scroll it away, or P), video speed keys (S slower, D faster, R reset, Z/X back/forward 10 s), De-AMP, independent wikis instead of Fandom (data from Indie Wiki Buddy), automatic "Reject all" on cookie pop-ups, and the page's RSS feeds in the menu. Finds videos inside players' shadow DOM (Reddit and others). Turn each on or off from the wBlock toolbar menu.
+// @version      1.5.0
+// @description  Small fixes on every site: hover zoom (rest on an image to see it full size), picture-in-picture for any video (when you switch tab/app, when you scroll it away, or P), video speed keys (S slower, D faster, R reset, Z/X back/forward 10 s), De-AMP, independent wikis instead of Fandom (data from Indie Wiki Buddy), automatic "Reject all" on cookie pop-ups, and a floating RSS button on pages with feeds. Finds videos inside players' shadow DOM (Reddit and others). Turn each on or off from the wBlock toolbar menu.
 // @match        *://*/*
 // @run-at       document-start
 // @grant        GM.getValue
@@ -66,7 +66,7 @@
     ['deAmp', 'De-AMP (open the real page)'],
     ['indieWikis', 'Independent wikis instead of Fandom'],
     ['cookieReject', 'Reject cookie pop-ups automatically'],
-    ['feeds', 'Find RSS feeds (listed in this menu)'],
+    ['feeds', 'RSS button when a page has feeds'],
   ];
   let feeds = []; // RSS/Atom feeds found on this page: [{ url, name }].
   // ---- wBlock toolbar menu: every switch with its state (✓ on, ○ off), plus the full settings ----
@@ -706,57 +706,158 @@
     feeds = next;
     menuSig = ''; // The menu shows the count.
     queueMenu();
+    renderFeedButton();
   }
   if (window.top === window) {
     document.addEventListener('DOMContentLoaded', () => setTimeout(updateFeeds, 800), { once: true });
-    setInterval(updateFeeds, 2000); // Pages that change address without loading (YouTube, Reddit, GitHub).
+    setInterval(() => {
+      updateFeeds(); // Pages that change address without loading (YouTube, Reddit, GitHub).
+      if (feeds.length && feedHost && !feedHost.isConnected) renderFeedButton(); // The site rebuilt the page.
+    }, 2000);
   }
 
-  let feedPanel = null;
-  function showFeeds() {
-    feedPanel?.remove();
-    const p = document.createElement('div');
-    p.style.cssText =
-      'position:fixed;top:16px;right:16px;z-index:2147483647;width:min(420px,calc(100vw - 32px));padding:14px 16px;border-radius:14px;background:#202124;color:#e8eaed;font:13px/1.4 system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.4);';
-    const title = document.createElement('div');
-    title.textContent = 'Feeds on this page';
-    title.style.cssText = 'font-weight:600;margin-bottom:8px;';
-    p.append(title);
-    for (const f of feeds) {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.1);';
-      const text = document.createElement('div');
-      text.style.cssText = 'flex:1;min-width:0;';
-      const n = document.createElement('div');
-      n.textContent = f.name;
-      const u = document.createElement('div');
-      u.textContent = f.url;
-      u.style.cssText = 'color:#9aa0a6;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      text.append(n, u);
-      const btn = (label, run) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = label;
-        b.style.cssText = 'border:0;border-radius:7px;padding:5px 9px;background:rgba(255,255,255,.12);color:#fff;font:inherit;cursor:pointer;';
-        b.addEventListener('click', run);
-        return b;
-      };
-      const copy = btn('Copy', () => {
-        navigator.clipboard?.writeText(f.url).then(() => (copy.textContent = 'Copied'), () => {});
-      });
-      row.append(text, copy, btn('Open', () => window.open(f.url, '_blank', 'noopener')));
-      p.append(row);
+  // Floating RSS button: bottom left, only on pages with feeds. Faint until you point at it, then shows the count.
+  // Its own shadow root keeps site styles out. "Hide on this site" remembers per site.
+  const FEED_HIDE = 'little-helpers:feeds-hidden';
+  const siteHidesFeeds = () => {
+    try {
+      return localStorage.getItem(FEED_HIDE) === '1';
+    } catch {
+      return false;
     }
-    const close = () => {
-      p.remove();
-      document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('mousedown', onDown, true);
-    };
-    const onKey = (e) => e.key === 'Escape' && close();
-    const onDown = (e) => !p.contains(e.target) && close();
-    document.addEventListener('keydown', onKey, true);
-    document.addEventListener('mousedown', onDown, true);
-    document.body.append(p);
-    feedPanel = p;
+  };
+  const RSS_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.2" fill="currentColor"/><path d="M4 10.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M4 4a16 16 0 0 1 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  const FEED_CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+.b, .p { --bg: rgba(255, 255, 255, .9); --fg: #1d1d1f; --sub: #6e6e73; --line: rgba(0, 0, 0, .08); --chip: rgba(0, 0, 0, .06); --chip-h: rgba(0, 0, 0, .1);
+  font: 500 12.5px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--fg); background: var(--bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7);
+  border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, .14), 0 1px 2px rgba(0, 0, 0, .06); }
+@media (prefers-color-scheme: dark) {
+  .b, .p { --bg: rgba(30, 30, 32, .9); --fg: #f5f5f7; --sub: #a1a1a6; --line: rgba(255, 255, 255, .1); --chip: rgba(255, 255, 255, .1); --chip-h: rgba(255, 255, 255, .16); }
+}
+.b { position: fixed; left: 16px; bottom: 16px; z-index: 2147483000; display: flex; align-items: center; height: 34px; padding: 0 9px;
+  border-radius: 17px; cursor: pointer; opacity: .5; transition: opacity .2s, transform .2s; }
+.b:hover, .b:focus-visible, .b.open { opacity: 1; }
+.b:active { transform: scale(.96); }
+.b:focus-visible { outline: 2px solid #ff8a3d; outline-offset: 2px; }
+.b svg { width: 16px; height: 16px; color: #ff8a3d; flex: none; }
+.n { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .25s ease, margin .25s ease; }
+.b:hover .n, .b:focus-visible .n, .b.open .n { max-width: 120px; margin-left: 7px; }
+.p { position: fixed; left: 16px; bottom: 58px; z-index: 2147483001; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 420px);
+  overflow: auto; padding: 6px; border-radius: 16px; animation: up .16s ease-out; }
+@keyframes up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.p[hidden] { display: none; }
+.h { display: flex; align-items: center; gap: 7px; padding: 8px 10px 6px; font-weight: 600; font-size: 13px; }
+.h svg { width: 14px; height: 14px; color: #ff8a3d; }
+.r { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; }
+.r:hover { background: var(--chip); }
+.t { flex: 1; min-width: 0; }
+.u { color: var(--sub); font-size: 11.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.a { border: 0; border-radius: 8px; padding: 5px 10px; background: var(--chip); color: var(--fg); font: inherit; cursor: pointer; }
+button.a:hover { background: var(--chip-h); }
+.f { display: flex; justify-content: flex-end; padding: 4px 10px 6px; border-top: 1px solid var(--line); margin-top: 4px; }
+button.x { border: 0; background: none; color: var(--sub); font: 400 11.5px/1.6 -apple-system, system-ui, sans-serif; cursor: pointer; padding: 2px 0; }
+button.x:hover { color: var(--fg); text-decoration: underline; }
+`;
+  let feedHost = null;
+  let feedBtn = null;
+  let feedPanel = null;
+
+  function renderFeedButton() {
+    const want = settings.feeds && window.top === window && feeds.length > 0 && !siteHidesFeeds() && document.body;
+    if (!want) {
+      feedHost?.remove();
+      feedHost = feedBtn = feedPanel = null;
+      return;
+    }
+    if (!feedHost || !feedHost.isConnected) {
+      feedHost = document.createElement('div');
+      feedHost.id = 'little-helpers-feeds';
+      const root = feedHost.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = FEED_CSS;
+      feedBtn = document.createElement('button');
+      feedBtn.type = 'button';
+      feedBtn.className = 'b';
+      feedBtn.innerHTML = `${RSS_ICON}<span class="n"></span>`;
+      feedBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showFeeds();
+      });
+      feedPanel = document.createElement('div');
+      feedPanel.className = 'p';
+      feedPanel.hidden = true;
+      feedPanel.setAttribute('role', 'dialog');
+      feedPanel.addEventListener('mousedown', (e) => e.stopPropagation());
+      root.append(style, feedBtn, feedPanel);
+      document.body.append(feedHost);
+    }
+    const text = `${feeds.length} feed${feeds.length > 1 ? 's' : ''}`;
+    const n = feedBtn.querySelector('.n');
+    if (n.textContent !== text) n.textContent = text;
+    feedBtn.title = `RSS: ${text} on this page`;
+    feedBtn.setAttribute('aria-label', feedBtn.title);
   }
+
+  function closeFeeds() {
+    if (!feedPanel || feedPanel.hidden) return;
+    feedPanel.hidden = true;
+    feedBtn?.classList.remove('open');
+  }
+
+  function showFeeds() {
+    renderFeedButton();
+    if (!feedPanel) return;
+    if (!feedPanel.hidden) return closeFeeds();
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const head = el('div', 'h');
+    head.innerHTML = RSS_ICON;
+    head.append(el('span', '', 'Feeds on this page'));
+    const rows = feeds.map((f) => {
+      const row = el('div', 'r');
+      const t = el('div', 't');
+      t.append(el('div', '', f.name), el('div', 'u', f.url));
+      const copy = el('button', 'a', 'Copy');
+      copy.type = 'button';
+      copy.addEventListener('click', () => {
+        navigator.clipboard?.writeText(f.url).then(
+          () => {
+            copy.textContent = 'Copied';
+            setTimeout(() => (copy.textContent = 'Copy'), 1500);
+          },
+          () => {},
+        );
+      });
+      const open = el('button', 'a', 'Open');
+      open.type = 'button';
+      open.addEventListener('click', () => window.open(f.url, '_blank', 'noopener'));
+      row.append(t, copy, open);
+      return row;
+    });
+    const foot = el('div', 'f');
+    const hide = el('button', 'x', 'Hide on this site');
+    hide.type = 'button';
+    hide.addEventListener('click', () => {
+      try {
+        localStorage.setItem(FEED_HIDE, '1');
+      } catch {
+        /* Storage blocked. */
+      }
+      renderFeedButton();
+    });
+    foot.append(hide);
+    feedPanel.replaceChildren(head, ...rows, foot);
+    feedPanel.hidden = false;
+    feedBtn.classList.add('open');
+  }
+  document.addEventListener('mousedown', closeFeeds, true);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && closeFeeds(), true);
 })();

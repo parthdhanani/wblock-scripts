@@ -89,7 +89,7 @@ Small fixes that work on every site.
 | De-AMP | ✓ | Opens the real page instead of Google's AMP copy. |
 | Independent wikis | ✓ | Fandom, Fextralife and Neoseeker pages open on the community's independent wiki instead (875 wikis, list from [Indie Wiki Buddy](https://github.com/KevinPayravi/indie-wiki-buddy), refreshed weekly). Add `?lh_stay=1` to an address to stay on the original. |
 | Reject cookie pop-ups | ✓ | Clicks **Reject all** in the common consent tools (OneTrust, Cookiebot, Didomi, Quantcast, Usercentrics, Sourcepoint, Google's own and more). Works together with wBlock's Cookie Notices list, which hides the banners. |
-| Find RSS feeds | ✓ | When a page has feeds, the toolbar menu shows **📡 N feeds on this page…**: a panel with **Copy** and **Open** for each. Also finds the feeds of YouTube channels, subreddits and GitHub repositories (releases, commits, tags). |
+| RSS feed button | ✓ | On pages with feeds, a small frosted RSS button sits at the bottom left (faint until you point at it, then it shows the count). Click it for each feed with **Copy** and **Open**, or **Hide on this site**. Also finds the feeds of YouTube channels, subreddits and GitHub repositories (releases, commits, tags). |
 
 It finds videos inside players' hidden structures (shadow DOM), so PiP and speed keys also work on Reddit's player.
 Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame there; on a post page it keeps playing.
@@ -106,10 +106,10 @@ Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame t
 | Privacy Badger | wBlock lists **EasyPrivacy** and **AdGuard Tracking Protection Filter**, plus Safari → Settings → Advanced → **Use advanced tracking and fingerprinting protection: in all browsing** |
 | Consent-O-Matic | Little Helpers → Reject cookie pop-ups, with wBlock's **Cookie Notices** list |
 | Indie Wiki Buddy | Little Helpers → Independent wikis |
-| RSSHub Radar | Little Helpers → Find RSS feeds (finds feeds; RSSHub's own routes aren't included) |
+| RSSHub Radar | Little Helpers → RSS feed button (finds feeds; RSSHub's own routes aren't included) |
 | Enhancer for YouTube | wBlock's **Tube Cleaner** (quality, SponsorBlock, native player) and Little Helpers' speed keys and PiP |
 | SingleFile | Built into Safari: **File → Save As… → Web Archive** (one file, opens in Safari) or **File → Export as PDF** |
-| Ophel Atlas | Its own userscript, installs in wBlock as is: [Ophel on Greasy Fork](https://greasyfork.org/en/scripts/563646-ophel) (GPL-3.0) |
+| Ophel Atlas | Its own userscript ([Greasy Fork](https://greasyfork.org/en/scripts/563646-ophel), GPL-3.0). As published it runs on every site and doesn't start in wBlock; a self-contained copy limited to AI chat sites does (not included here). |
 | Refined GitHub | Too large for a script; its author publishes a free official Safari version: [Refined GitHub on the App Store](https://apps.apple.com/app/refined-github/id1519867270) |
 
 ## Recommended wBlock setup
