@@ -87,6 +87,9 @@ Small fixes that work on every site.
 | Video speed keys | ✓ | **S** slower, **D** faster, **R** reset, **Z** / **X** back / forward 10 s, **P** picture-in-picture on or off. |
 | Remember speed per site | ✓ | |
 | De-AMP | ✓ | Opens the real page instead of Google's AMP copy. |
+| Independent wikis | ✓ | Fandom, Fextralife and Neoseeker pages open on the community's independent wiki instead (875 wikis, list from [Indie Wiki Buddy](https://github.com/KevinPayravi/indie-wiki-buddy), refreshed weekly). Add `?lh_stay=1` to an address to stay on the original. |
+| Reject cookie pop-ups | ✓ | Clicks **Reject all** in the common consent tools (OneTrust, Cookiebot, Didomi, Quantcast, Usercentrics, Sourcepoint, Google's own and more). Works together with wBlock's Cookie Notices list, which hides the banners. |
+| Find RSS feeds | ✓ | When a page has feeds, the toolbar menu shows **📡 N feeds on this page…**: a panel with **Copy** and **Open** for each. Also finds the feeds of YouTube channels, subreddits and GitHub repositories (releases, commits, tags). |
 
 It finds videos inside players' hidden structures (shadow DOM), so PiP and speed keys also work on Reddit's player.
 Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame there; on a post page it keeps playing.
@@ -95,13 +98,28 @@ Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame t
 
 **Shift+click** a link to preview it in a floating panel over the page. Sites that refuse to be shown inside another page open in a small floating window instead. Click outside or press Esc to close.
 
+## Replacing popular extensions
+
+| Extension | Covered by |
+|---|---|
+| ClearURLs | wBlock lists **AdGuard URL Tracking Protection Filter** and **Actually Legitimate URL Shortener Tool** (tracking parameters removed from every link) |
+| Privacy Badger | wBlock lists **EasyPrivacy** and **AdGuard Tracking Protection Filter**, plus Safari → Settings → Advanced → **Use advanced tracking and fingerprinting protection: in all browsing** |
+| Consent-O-Matic | Little Helpers → Reject cookie pop-ups, with wBlock's **Cookie Notices** list |
+| Indie Wiki Buddy | Little Helpers → Independent wikis |
+| RSSHub Radar | Little Helpers → Find RSS feeds (finds feeds; RSSHub's own routes aren't included) |
+| Enhancer for YouTube | wBlock's **Tube Cleaner** (quality, SponsorBlock, native player) and Little Helpers' speed keys and PiP |
+| SingleFile | Built into Safari: **File → Save As… → Web Archive** (one file, opens in Safari) or **File → Export as PDF** |
+| Ophel Atlas | Its own userscript, installs in wBlock as is: [Ophel on Greasy Fork](https://greasyfork.org/en/scripts/563646-ophel) (GPL-3.0) |
+| Refined GitHub | Too large for a script; its author publishes a free official Safari version: [Refined GitHub on the App Store](https://apps.apple.com/app/refined-github/id1519867270) |
+
 ## Recommended wBlock setup
 
 The scripts handle page design and extra features; wBlock's filter lists do the blocking. In wBlock → **Filters**, alongside the defaults:
 
 - **Annoyances → Cookie Notices**: hides cookie banners.
 - **Block Outsider Intrusion into LAN**: stops websites from reaching devices on your home network.
-- **Actually Legitimate URL Shortener Tool**: removes tracking parameters from links.
+- **Actually Legitimate URL Shortener Tool** and **AdGuard URL Tracking Protection Filter**: remove tracking parameters from links.
+- **EasyPrivacy** and **AdGuard Tracking Protection Filter**: block trackers.
 
 For YouTube, wBlock's own **Tube Cleaner** (SponsorBlock and more) and **DeArrow** (better titles and thumbnails) cover it.
 
@@ -110,3 +128,9 @@ For YouTube, wBlock's own **Tube Cleaner** (SponsorBlock and more) and **DeArrow
 - Built and tested in WebKit (the engine behind Safari) with wBlock 3.2.3.
 - Site age is a hint, not a guarantee: an old domain can still host a bad page.
 - Google and Reddit change their pages often; if something stops working, it's usually a single selector to update.
+
+## Credits and licence
+
+- Independent wiki list: [Indie Wiki Buddy](https://github.com/KevinPayravi/indie-wiki-buddy) (MIT), fetched at run time, not copied here.
+- Site age: public domain records from [rdap.org](https://rdap.org).
+- Everything in this repository: [MIT](LICENSE).

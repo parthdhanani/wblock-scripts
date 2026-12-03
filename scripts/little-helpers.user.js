@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Little Helpers for wBlock
 // @namespace    local.parth.little-helpers
-// @version      1.3.0
-// @description  Small fixes on every site: hover zoom (rest on an image to see it full size), picture-in-picture for any video (when you switch tab/app, when you scroll it away, or P), video speed keys (S slower, D faster, R reset, Z/X back/forward 10 s), and De-AMP. Finds videos inside players' shadow DOM (Reddit and others). Turn each on or off from the wBlock toolbar menu.
+// @version      1.4.0
+// @description  Small fixes on every site: hover zoom (rest on an image to see it full size), picture-in-picture for any video (when you switch tab/app, when you scroll it away, or P), video speed keys (S slower, D faster, R reset, Z/X back/forward 10 s), De-AMP, independent wikis instead of Fandom (data from Indie Wiki Buddy), automatic "Reject all" on cookie pop-ups, and the page's RSS feeds in the menu. Finds videos inside players' shadow DOM (Reddit and others). Turn each on or off from the wBlock toolbar menu.
 // @match        *://*/*
 // @run-at       document-start
 // @grant        GM.getValue
 // @grant        GM.setValue
+// @grant        GM.xmlHttpRequest
+// @connect      raw.githubusercontent.com
 // @grant        GM_registerMenuCommand
 // @grant        GM.registerMenuCommand
 // @grant        GM_unregisterMenuCommand
@@ -15,7 +17,7 @@
 (() => {
   'use strict';
 
-  const DEFAULTS = { deAmp: true, speedKeys: true, rememberSpeed: true, pipSwitch: true, pipScroll: true, hoverZoom: true };
+  const DEFAULTS = { deAmp: true, speedKeys: true, rememberSpeed: true, pipSwitch: true, pipScroll: true, hoverZoom: true, indieWikis: true, cookieReject: true, feeds: true };
   const CACHE = 'little-helpers:settings';
   let settings = { ...DEFAULTS };
   try {
@@ -62,7 +64,11 @@
     ['speedKeys', 'Video speed keys (S / D / R / Z / X, P for PiP)'],
     ['rememberSpeed', 'Remember video speed per site'],
     ['deAmp', 'De-AMP (open the real page)'],
+    ['indieWikis', 'Independent wikis instead of Fandom'],
+    ['cookieReject', 'Reject cookie pop-ups automatically'],
+    ['feeds', 'Find RSS feeds (listed in this menu)'],
   ];
+  let feeds = []; // RSS/Atom feeds found on this page: [{ url, name }].
   // ---- wBlock toolbar menu: every switch with its state (✓ on, ○ off), plus the full settings ----
   // wBlock gives each command a new id, so the menu is rebuilt (in order) only when a state changes.
   let menuIds = [];
@@ -75,7 +81,7 @@
     const reg = typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : gm?.registerMenuCommand;
     const unreg = typeof GM_unregisterMenuCommand === 'function' ? GM_unregisterMenuCommand : gm?.unregisterMenuCommand;
     if (!reg) return;
-    const sig = MENU_LIST.map(([k]) => (settings[k] ? 1 : 0)).join('');
+    const sig = MENU_LIST.map(([k]) => (settings[k] ? 1 : 0)).join('') + feeds.length;
     if (sig === menuSig) return;
     menuSig = sig;
     try {
@@ -86,7 +92,9 @@
           buildMenu();
         }),
       );
-      
+      if (settings.feeds && feeds.length) {
+        menuIds.push(reg.call(gm, `📡  ${feeds.length} feed${feeds.length > 1 ? 's' : ''} on this page…`, () => showFeeds()));
+      }
     } catch {
       /* Menu not offered. */
     }
@@ -507,4 +515,248 @@
   window.addEventListener('scroll', hideZoom, { passive: true, capture: true });
   document.addEventListener('mousedown', hideZoom, true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && hideZoom(), true);
+  // ---- Independent wikis instead of Fandom, Fextralife and Neoseeker ----
+  // The list of wikis is Indie Wiki Buddy's (MIT, github.com/KevinPayravi/indie-wiki-buddy), fetched once a
+  // week and kept in wBlock's storage. Add ?lh_stay=1 to a wiki address to stay on the original.
+
+  const WIKI_HOSTS = /(^|\.)(fandom\.com|fextralife\.com|neoseeker\.com)$/;
+  const WIKI_DATA = 'https://raw.githubusercontent.com/KevinPayravi/indie-wiki-buddy/main/data/data.json';
+
+  function fetchText(url) {
+    return new Promise((resolve) => {
+      try {
+        const req = globalThis.GM?.xmlHttpRequest || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null);
+        if (!req) return resolve('');
+        const r = req({
+          method: 'GET',
+          url,
+          timeout: 20000,
+          onload: (res) => resolve(res.status === 200 ? res.responseText : ''),
+          onerror: () => resolve(''),
+          ontimeout: () => resolve(''),
+        });
+        if (r && typeof r.then === 'function') r.then((res) => resolve(res?.status === 200 ? res.responseText : ''), () => resolve(''));
+      } catch {
+        resolve('');
+      }
+    });
+  }
+
+  /** [[origin site (host + path prefix), its content path, destination URL + content path, origin main page, destination main page]] */
+  async function wikiList() {
+    let cached = null;
+    try {
+      cached = JSON.parse((await GM.getValue('indieWikis')) || 'null');
+    } catch {
+      /* None yet. */
+    }
+    if (cached && cached.v === 1 && Date.now() - cached.at < 7 * 864e5) return cached.list;
+    const text = await fetchText(WIKI_DATA);
+    try {
+      const list = [];
+      for (const site of JSON.parse(text).sites) {
+        const to = `https://${site.destination_base_url}${site.destination_content_path}`;
+        for (const o of site.origins || []) {
+          list.push([o.origin_base_url.toLowerCase(), o.origin_content_path, to, o.origin_main_page || '', site.destination_main_page || '']);
+        }
+      }
+      if (list.length) {
+        GM.setValue('indieWikis', JSON.stringify({ v: 1, at: Date.now(), list }));
+        return list;
+      }
+    } catch {
+      /* Fetch failed: use what we had. */
+    }
+    return cached && cached.v === 1 ? cached.list : [];
+  }
+
+  /** Where this wiki page lives on the independent wiki, or null. */
+  function indieTarget(list) {
+    const host = location.hostname.toLowerCase();
+    const path = location.pathname;
+    for (const [base, contentPath, to, fromMain, toMain] of list) {
+      const slash = base.indexOf('/');
+      const baseHost = slash === -1 ? base : base.slice(0, slash);
+      const prefix = slash === -1 ? '' : base.slice(slash); // e.g. "/ca" for a language edition.
+      if (host !== baseHost) continue;
+      const full = prefix + contentPath;
+      if (path.toLowerCase().startsWith(full.toLowerCase())) {
+        const article = path.slice(full.length);
+        return !article || article === fromMain ? to + toMain : to + article + location.hash;
+      }
+      if (path === '/' + prefix.replace(/^\//, '') || path === prefix + '/' || (path === '/' && !prefix)) return to + toMain;
+    }
+    return null;
+  }
+
+  if (settings.indieWikis && window.top === window && WIKI_HOSTS.test(location.hostname) && !new URLSearchParams(location.search).has('lh_stay')) {
+    wikiList().then((list) => {
+      const target = settings.indieWikis && indieTarget(list);
+      if (target) location.replace(target);
+    });
+  }
+
+  // ---- Reject cookie pop-ups ----
+  // Clicks "Reject all" in the common consent tools (OneTrust, Cookiebot, Didomi, Quantcast, Usercentrics,
+  // Sourcepoint, Google's own…), once per page, for up to 20 s after it loads. Hidden banners still get the
+  // click, so wBlock's Cookie Notices list can hide them while this says no.
+
+  const REJECT = [
+    '#onetrust-reject-all-handler',
+    '#CybotCookiebotDialogBodyButtonDecline',
+    '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll',
+    '#didomi-notice-disagree-button',
+    '.qc-cmp2-summary-buttons button[mode="secondary"]',
+    '[data-testid="uc-deny-all-button"]',
+    '.sp_choice_type_13',
+    '.fc-cta-do-not-consent',
+    '#truste-consent-required',
+    '.cmplz-btn.cmplz-deny',
+    '.osano-cm-denyAll',
+    '.cky-btn-reject',
+    '.iubenda-cs-reject-btn',
+    '.cm-btn-decline',
+    '[data-tid="banner-decline"]',
+    '#cookiescript_reject',
+    '.cmpboxbtnno',
+    '#W0wltc', // Google search's own "Reject all".
+  ];
+  let rejected = false;
+  let rejectTimer = 0;
+  function tryReject() {
+    rejectTimer = 0;
+    if (rejected || !settings.cookieReject) return;
+    const roots = [document];
+    const uc = document.getElementById('usercentrics-root') || document.getElementById('usercentrics-cmp-ui');
+    if (uc?.shadowRoot) roots.push(uc.shadowRoot);
+    for (const root of roots) {
+      for (const sel of REJECT) {
+        const b = root.querySelector(sel);
+        if (b && !b.disabled) {
+          rejected = true;
+          b.click();
+          return;
+        }
+      }
+    }
+    // Google's and YouTube's consent pages.
+    if (/^consent\.(google|youtube)\./.test(location.hostname)) {
+      const b = [...document.querySelectorAll('button, input[type=submit]')].find((x) => /^reject all$/i.test((x.getAttribute('aria-label') || x.value || x.textContent || '').trim()));
+      if (b) {
+        rejected = true;
+        b.click();
+      }
+    }
+  }
+  if (settings.cookieReject) {
+    const obs = new MutationObserver(() => {
+      if (!rejectTimer && !rejected) rejectTimer = setTimeout(tryReject, 400);
+    });
+    const start = () => {
+      tryReject();
+      if (rejected) return;
+      obs.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(() => obs.disconnect(), 20000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+  }
+
+  // ---- RSS feeds on this page ----
+  // The page's own feed links, plus the feeds YouTube channels, subreddits and GitHub repositories have.
+
+  function findFeeds() {
+    const out = new Map();
+    const add = (url, name) => {
+      try {
+        const u = new URL(url, location.href).href;
+        if (!out.has(u)) out.set(u, name);
+      } catch {
+        /* Bad URL. */
+      }
+    };
+    for (const l of document.querySelectorAll('link[rel~="alternate"][href]')) {
+      const type = (l.type || '').toLowerCase();
+      if (/(rss|atom)\+xml|feed\+json/.test(type)) add(l.href, l.title || (type.includes('atom') ? 'Atom feed' : 'RSS feed'));
+    }
+    const h = location.hostname;
+    const path = location.pathname.split('/').filter(Boolean);
+    if (/(^|\.)youtube\.com$/.test(h)) {
+      const id = document.querySelector('meta[itemprop="channelId"], meta[itemprop="identifier"]')?.content || (path[0] === 'channel' ? path[1] : '');
+      if (/^UC[\w-]{20,}$/.test(id || '')) add(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, 'Channel videos');
+    }
+    if (/(^|\.)reddit\.com$/.test(h) && ['r', 'user', 'u'].includes(path[0]) && path[1]) {
+      add(`https://www.reddit.com/${path[0] === 'u' ? 'user' : path[0]}/${path[1]}/.rss`, `${path[0] === 'r' ? 'r/' : 'u/'}${path[1]}`);
+    }
+    if (h === 'github.com' && path.length >= 2 && !['settings', 'orgs', 'marketplace', 'features', 'topics', 'search'].includes(path[0])) {
+      const repo = `https://github.com/${path[0]}/${path[1]}`;
+      add(`${repo}/releases.atom`, 'Releases');
+      add(`${repo}/commits.atom`, 'Commits');
+      add(`${repo}/tags.atom`, 'Tags');
+    }
+    return [...out].map(([url, name]) => ({ url, name }));
+  }
+
+  let feedsHref = '';
+  function updateFeeds() {
+    if (!settings.feeds || window.top !== window || document.hidden || feedsHref === location.href) return;
+    feedsHref = location.href;
+    const next = findFeeds();
+    if (next.map((f) => f.url).join() === feeds.map((f) => f.url).join()) return;
+    feeds = next;
+    menuSig = ''; // The menu shows the count.
+    queueMenu();
+  }
+  if (window.top === window) {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(updateFeeds, 800), { once: true });
+    setInterval(updateFeeds, 2000); // Pages that change address without loading (YouTube, Reddit, GitHub).
+  }
+
+  let feedPanel = null;
+  function showFeeds() {
+    feedPanel?.remove();
+    const p = document.createElement('div');
+    p.style.cssText =
+      'position:fixed;top:16px;right:16px;z-index:2147483647;width:min(420px,calc(100vw - 32px));padding:14px 16px;border-radius:14px;background:#202124;color:#e8eaed;font:13px/1.4 system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.4);';
+    const title = document.createElement('div');
+    title.textContent = 'Feeds on this page';
+    title.style.cssText = 'font-weight:600;margin-bottom:8px;';
+    p.append(title);
+    for (const f of feeds) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.1);';
+      const text = document.createElement('div');
+      text.style.cssText = 'flex:1;min-width:0;';
+      const n = document.createElement('div');
+      n.textContent = f.name;
+      const u = document.createElement('div');
+      u.textContent = f.url;
+      u.style.cssText = 'color:#9aa0a6;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      text.append(n, u);
+      const btn = (label, run) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.style.cssText = 'border:0;border-radius:7px;padding:5px 9px;background:rgba(255,255,255,.12);color:#fff;font:inherit;cursor:pointer;';
+        b.addEventListener('click', run);
+        return b;
+      };
+      const copy = btn('Copy', () => {
+        navigator.clipboard?.writeText(f.url).then(() => (copy.textContent = 'Copied'), () => {});
+      });
+      row.append(text, copy, btn('Open', () => window.open(f.url, '_blank', 'noopener')));
+      p.append(row);
+    }
+    const close = () => {
+      p.remove();
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('mousedown', onDown, true);
+    };
+    const onKey = (e) => e.key === 'Escape' && close();
+    const onDown = (e) => !p.contains(e.target) && close();
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('mousedown', onDown, true);
+    document.body.append(p);
+    feedPanel = p;
+  }
 })();
