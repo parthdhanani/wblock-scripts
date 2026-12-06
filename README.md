@@ -98,12 +98,29 @@ Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame t
 
 **Shift+click** a link to preview it in a floating panel over the page. Sites that refuse to be shown inside another page open in a small floating window instead. Click outside or press Esc to close.
 
+### Stumble — [`stumble.user.js`](scripts/stumble.user.js)
+
+StumbleUpon for Safari. One click takes you to a good site you haven't seen; a toolbar lets you keep going, rate what you see and save what's worth keeping. It learns what you like.
+
+**Start:** bookmark `https://example.com/#stumble` (put it first in the Favorites bar and **⌘1** stumbles). It works from any page, even a new tab. Everything else lives at `https://example.com/#stumble-home`.
+
+| Feature | Usage |
+|---|---|
+| Stumble button | A small button at the bottom right of every site; on stumbled pages it becomes the full toolbar. **⌥S** from the keyboard. Hide it on any site you like. |
+| Toolbar | Stumble, channel (Learn, Ideas, Tech, World, Art, Play, Make, Videos, Small web, Tools, Calm), like, dislike, save with a note, discussion link, never show this site. Follows you when you click a link to another site. |
+| Page summary | When you land, a card says what the page is: its description, three key points from the text, reading time or video length, and why you got it. Worked out in the page itself; nothing is sent anywhere. |
+| Learns your taste | Likes and dislikes adjust how often each topic and source comes up; about 1 in 8 picks ignores them so you keep discovering. You can see and reset what it learned. |
+| Never repeats | Sites you've seen don't come back. |
+| Sources | Hand-picked classics, Hacker News best stories and Show HN projects (any year since 2008), Wikipedia's featured and good articles, Kagi Small Web, Aeon, Quanta, Psyche, Nautilus and other magazines, learning YouTube channels, curated website lists from GitHub, Lobsters and Reddit (when Reddit allows). Add any RSS feed, JSON list or Markdown list, or your own sites. |
+| Home page | Saved pages with notes and summaries (search, Markdown export), liked pages, history, interests, sources, settings, export and import of all your data. |
+
 ## Replacing popular extensions
 
 | Extension | Covered by |
 |---|---|
 | ClearURLs | wBlock lists **AdGuard URL Tracking Protection Filter** and **Actually Legitimate URL Shortener Tool** (tracking parameters removed from every link) |
 | Privacy Badger | wBlock lists **EasyPrivacy** and **AdGuard Tracking Protection Filter**, plus Safari → Settings → Advanced → **Use advanced tracking and fingerprinting protection: in all browsing** |
+| StumbleUpon (closed 2018) | Stumble |
 | Consent-O-Matic | Little Helpers → Reject cookie pop-ups, with wBlock's **Cookie Notices** list |
 | Indie Wiki Buddy | Little Helpers → Independent wikis |
 | RSSHub Radar | Little Helpers → RSS feed button (finds feeds; RSSHub's own routes aren't included) |
@@ -126,6 +143,7 @@ For YouTube, wBlock's own **Tube Cleaner** (SponsorBlock and more) and **DeArrow
 ## Notes
 
 - Built and tested in WebKit (the engine behind Safari) with wBlock 3.2.3.
+- Stumble keeps everything (history, saved pages, what it learned) in wBlock's storage on your Mac. Its home page borrows `example.com`, a domain reserved for examples.
 - Site age is a hint, not a guarantee: an old domain can still host a bad page.
 - Google and Reddit change their pages often; if something stops working, it's usually a single selector to update.
 
@@ -133,4 +151,5 @@ For YouTube, wBlock's own **Tube Cleaner** (SponsorBlock and more) and **DeArrow
 
 - Independent wiki list: [Indie Wiki Buddy](https://github.com/KevinPayravi/indie-wiki-buddy) (MIT), fetched at run time, not copied here.
 - Site age: public domain records from [rdap.org](https://rdap.org).
+- Stumble fetches its sources at run time (nothing copied here): [HN Search by Algolia](https://hn.algolia.com/api), [Kagi Small Web](https://kagi.com/smallweb), [Wikipedia](https://en.wikipedia.org), [Lobsters](https://lobste.rs), publishers' own RSS feeds, and the lists [awesome-useful-websites](https://github.com/atakanaltok/awesome-useful-websites), [awesome-websites](https://github.com/StanForever/awesome-websites), [coolsites](https://github.com/marcopaganini/coolsites), [gendotnew/websites](https://github.com/gendotnew/websites) and [yesterlinks](https://github.com/sadgrlonline/yesterlinks).
 - Everything in this repository: [MIT](LICENSE).
