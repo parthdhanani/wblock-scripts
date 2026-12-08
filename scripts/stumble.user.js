@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Stumble for wBlock
 // @namespace    local.parth.stumble
-// @version      1.2.0
+// @version      1.3.1
 // @description  StumbleUpon for Safari. One bookmark (https://example.com/#stumble) takes you to a great site you haven't seen; a pinned toolbar lets you stumble again, like, dislike and save with a note. Learns what you like. Draws from hand-picked classics, curated website lists, Hacker News best, Kagi Small Web, Wikipedia's best articles, great magazines and learning videos — plus any feed or list you add. Home: https://example.com/#stumble-home
 // @match        *://*/*
 // @run-at       document-start
@@ -383,9 +383,12 @@
     return Math.round(s / 86400) + ' days ago';
   };
 
-  const DEF = { summary: 'auto', toolbar: 'smart', position: 'bottom', shortcut: true, channel: '', explore: 0.12, off: {}, src: {} };
+  // The floating button stays off until you turn it on (wBlock menu or Stumble home → Settings). The bar still comes with stumbled pages.
+  const DEF = { summary: 'auto', toolbar: 'stumbled', position: 'bottom', shortcut: true, channel: '', explore: 0.12, off: {}, src: {} };
   async function settings() {
-    return { ...DEF, ...(await get('settings', {})) };
+    const saved = await get('settings', {});
+    if (!saved.v13) { if (saved.toolbar === 'smart') delete saved.toolbar; saved.v13 = true; await put('settings', saved); }   // 1.3: the old "button everywhere" default becomes off, once
+    return { ...DEF, ...saved };
   }
 
   // ---------------------------------------------------------------- parsers
@@ -944,7 +947,7 @@
   .mini:hover .lbl{max-width:120px}
   .mini.busy svg{animation:spin .8s linear infinite}
   .hide-x{position:fixed;right:12px;bottom:56px;display:none;pointer-events:auto;height:22px;min-width:22px;padding:0;border-radius:11px;background:var(--pop);color:var(--mute);border:1px solid var(--line)}
-  .solo .hide-x{display:inline-flex}.solo .hide-x:not(:hover){opacity:0}.solo:hover .hide-x,.hide-x:hover{opacity:1}
+  .solo .hide-x,.min .hide-x{display:inline-flex}.hide-x{opacity:.7}.hide-x:hover{opacity:1}
   .dock.min .bar,.dock.min .pop,.dock.solo .bar,.dock.solo .pop{display:none!important}
   .dock.min .mini,.dock.solo .mini{display:inline-flex}
   .dock.min,.dock.solo{transform:none;inset:0;left:0}
@@ -1007,7 +1010,8 @@
       [['', 'sparkles', 'All interests']].concat(Object.entries(TOPICS).filter(([t]) => !s.off[t]).map(([t, [, n]]) => [t, t, n]))
         .map(([t, ic, n]) => el('button', { 'data-ch': t, class: t === channel ? 'sel' : '' }, icon(ic, 16), n)));
     const miniBtn = el('button', { class: 'mini', 'aria-label': 'Stumble' }, icon('shuffle'), el('span', { class: 'lbl' }, s.shortcut ? 'Stumble  ⌥S' : 'Stumble'));
-    const hideX = el('button', { class: 'hide-x', 'data-tip': 'Hide on this site', 'aria-label': 'Hide on this site' }, icon('x', 12));
+    const xTip = item ? 'Stop stumbling in this tab' : 'Hide on this site';
+    const hideX = el('button', { class: 'hide-x', 'data-tip': xTip, 'aria-label': xTip }, icon('x', 12));
     const dock = el('div', { class: `dock ${s.position === 'top' ? 'top' : 'bottom'}${item ? '' : ' solo'}` }, barEl, note, menu, chans, sum, miniBtn, hideX);
     root.appendChild(dock);
 
@@ -1136,6 +1140,15 @@
       } catch {}
     };
     hideX.onclick = async () => {
+      if (item) {   // a stumbled tab: end it here, so the bar stops following links in this tab
+        setTabItem(null);
+        try {
+          sessionStorage.removeItem('stumble:min');
+        } catch {}
+        await put('pending', null);
+        host_.remove();
+        return;
+      }
       const hs = await get('hiddenSites', []);
       if (!hs.includes(location.hostname)) hs.push(location.hostname);
       await put('hiddenSites', hs);
@@ -1285,11 +1298,16 @@
   }
 
   // ---------------------------------------------------------------- wBlock toolbar menu
-  function menu() {
+  function menu(s) {
     const reg = typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : G?.registerMenuCommand;
     if (!reg) return;
+    const on = s && (s.toolbar === 'smart' || s.toolbar === 'always');
     try {
       reg.call(G, 'Stumble', () => stumble());
+      reg.call(G, on ? 'Hide the floating button' : 'Show the floating button on every site', async () => {
+        await put('settings', { ...(await get('settings', {})), toolbar: on ? 'stumbled' : 'smart', v13: true });
+        location.reload();
+      });
       reg.call(G, 'Save this page', () => savePage(tabItem(), ''));
       reg.call(G, 'Stumble home', () => window.open(HOME, '_blank'));
     } catch {
@@ -1650,7 +1668,7 @@
       if (item) setTabItem(item);
     }
     const [s, hidden] = await Promise.all([settings(), get('hiddenSites', [])]);
-    menu();
+    menu(s);
     if (s.toolbar === 'off') return;
     if (!item && (s.toolbar === 'stumbled' || hidden.includes(location.hostname))) return;
     const full = item || (s.toolbar === 'always' ? { u: location.href, title: document.title, topic: '', src: '', here: true } : null);

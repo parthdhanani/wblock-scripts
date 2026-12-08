@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Little Helpers for wBlock
 // @namespace    local.parth.little-helpers
-// @version      1.5.0
+// @version      1.6.0
 // @description  Small fixes on every site: hover zoom (rest on an image to see it full size), picture-in-picture for any video (when you switch tab/app, when you scroll it away, or P), video speed keys (S slower, D faster, R reset, Z/X back/forward 10 s), De-AMP, independent wikis instead of Fandom (data from Indie Wiki Buddy), automatic "Reject all" on cookie pop-ups, and a floating RSS button on pages with feeds. Finds videos inside players' shadow DOM (Reddit and others). Turn each on or off from the wBlock toolbar menu.
 // @match        *://*/*
 // @run-at       document-start
@@ -17,7 +17,7 @@
 (() => {
   'use strict';
 
-  const DEFAULTS = { deAmp: true, speedKeys: true, rememberSpeed: true, pipSwitch: true, pipScroll: true, hoverZoom: true, indieWikis: true, cookieReject: true, feeds: true };
+  const DEFAULTS = { deAmp: true, speedKeys: true, rememberSpeed: true, pipSwitch: true, pipScroll: true, hoverZoom: true, indieWikis: true, cookieReject: true, feeds: true, localTimes: true, drawPage: true, playMpv: true };
   const CACHE = 'little-helpers:settings';
   let settings = { ...DEFAULTS };
   try {
@@ -67,6 +67,9 @@
     ['indieWikis', 'Independent wikis instead of Fandom'],
     ['cookieReject', 'Reject cookie pop-ups automatically'],
     ['feeds', 'RSS button when a page has feeds'],
+    ['localTimes', 'Times like “3 pm EST” in your time zone (point at them)'],
+    ['drawPage', 'Draw on the page (⌥D)'],
+    ['playMpv', 'Play in mpv: magnet links, and videos Safari can’t play'],
   ];
   let feeds = []; // RSS/Atom feeds found on this page: [{ url, name }].
   // ---- wBlock toolbar menu: every switch with its state (✓ on, ○ off), plus the full settings ----
@@ -92,6 +95,7 @@
           buildMenu();
         }),
       );
+      if (settings.drawPage) menuIds.push(reg.call(gm, '✏️  Draw on this page (⌥D)', () => drawOnPage()));
       if (settings.feeds && feeds.length) {
         menuIds.push(reg.call(gm, `📡  ${feeds.length} feed${feeds.length > 1 ? 's' : ''} on this page…`, () => showFeeds()));
       }
@@ -860,4 +864,155 @@ button.x:hover { color: var(--fg); text-decoration: underline; }
   }
   document.addEventListener('mousedown', closeFeeds, true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && closeFeeds(), true);
+  // ---- Times in your time zone ----
+  // "3 pm EST", "10:30 PT", "14:00 UTC", "9am GMT+1": dotted underline, point at it to see your own time.
+  // Assumes today's date, so the day shown is only a guide. Times already in your zone are left alone.
+  const ZONES = { UTC: 0, GMT: 0, BST: 60, IST: 330, CET: 60, CEST: 120, EET: 120, EEST: 180, WET: 0, WEST: 60, MSK: 180, PKT: 300, SGT: 480, HKT: 480, JST: 540, KST: 540, AEST: 600, AEDT: 660, ACST: 570, AWST: 480, NZST: 720, NZDT: 780, EST: -300, EDT: -240, CST: -360, CDT: -300, MST: -420, MDT: -360, PST: -480, PDT: -420, AKST: -540, HST: -600, ET: 'America/New_York', CT: 'America/Chicago', MT: 'America/Denver', PT: 'America/Los_Angeles' };
+  const TIME_RE = new RegExp(String.raw`\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*\(?(` + Object.keys(ZONES).join('|') + String.raw`)\)?(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?(?![\w])`, 'g');
+  function zoneOffset(z, at) { // minutes ahead of UTC, now (summer time included for ET, PT…)
+    const v = ZONES[z];
+    if (typeof v === 'number') return v;
+    const f = (tz) => new Date(at.toLocaleString('en-US', { timeZone: tz }));
+    return Math.round((f(v) - f('UTC')) / 60000);
+  }
+  function asLocal(m, now = new Date()) {
+    const [, h0, mi = '00', ap, z, sign, oh, om] = m;
+    let h = +h0;
+    if (!ap && !/:\d{2}/.test(m[0])) return null; // "5 PT" or "2.10 PT" could be anything: needs am/pm or hh:mm
+    if (h > 23 || +mi > 59 || (ap && (h < 1 || h > 12))) return null;
+    if (ap) h = (h % 12) + (/^p/i.test(ap) ? 12 : 0);
+    let off = zoneOffset(z.toUpperCase(), now);
+    if (sign && /^(UTC|GMT)$/i.test(z)) off = (sign === '-' ? -1 : 1) * (+oh * 60 + +(om || 0));
+    if (off === -now.getTimezoneOffset()) return null; // already your time
+    const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, +mi) - off * 60000);
+    const dd = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+    return `${t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} your time${dd > 0 ? ' (the next day)' : dd < 0 ? ' (the day before)' : ''}`;
+  }
+  // The page is never edited (sites like Gmail or GitHub break when their text changes under them):
+  // Safari draws the underline from a list of ranges (CSS highlights), and a small label follows the pointer.
+  const timesDone = new WeakSet();
+  const timeHits = typeof Highlight === 'function' && CSS.highlights ? new Highlight() : null;
+  function markTimes(root) {
+    if (!settings.localTimes || !root || !timeHits) return;
+    const skip = 'script,style,textarea,input,code,pre,[contenteditable]';
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (timesDone.has(n) || !/\d/.test(n.data) || n.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let seen = 0;
+    for (let n = walk.nextNode(); n && seen < 5000; n = walk.nextNode(), seen++) {
+      timesDone.add(n);
+      for (const m of n.data.matchAll(TIME_RE)) {
+        if (!asLocal(m)) continue;
+        const r = new Range(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); timeHits.add(r);
+      }
+    }
+  }
+  function timeAt(x, y) { // the time under the pointer, if there is one
+    const c = document.caretRangeFromPoint?.(x, y), n = c?.startContainer;
+    if (!n || n.nodeType !== 3) return null;
+    for (const m of n.data.matchAll(TIME_RE)) if (c.startOffset >= m.index && c.startOffset <= m.index + m[0].length) return asLocal(m);
+    return null;
+  }
+  if (settings.localTimes && timeHits && window.top === window) {
+    CSS.highlights.set('lh-time', timeHits);
+    const css = document.createElement('style');
+    css.textContent = '::highlight(lh-time){text-decoration:underline dotted;text-underline-offset:2px}';
+    let tip = null, tTimer = 0, moveAt = 0;
+    const later = () => { if (!tTimer) tTimer = setTimeout(() => { tTimer = 0; markTimes(document.body); }, 1200); };
+    const start = () => {
+      (document.head || document.documentElement).append(css);
+      markTimes(document.body);
+      new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+    addEventListener('mousemove', (e) => {
+      if (e.timeStamp - moveAt < 120) return;
+      moveAt = e.timeStamp;
+      const t = timeHits.size ? timeAt(e.clientX, e.clientY) : null;
+      if (!t) { tip?.remove(); return; }
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:rgba(20,20,20,.9);color:#fff;font:500 12px -apple-system,system-ui,sans-serif;padding:4px 8px;border-radius:6px;white-space:nowrap';
+      }
+      tip.textContent = '= ' + t;
+      tip.style.left = Math.min(e.clientX + 12, innerWidth - 220) + 'px';
+      tip.style.top = e.clientY + 18 + 'px';
+      if (!tip.isConnected) document.documentElement.append(tip);
+    }, { passive: true });
+  }
+
+  // ---- Draw on the page: ⌥D or the wBlock menu. 1–5 colour, [ ] size, ⇧ straight, Z undo, C clear, Esc done ----
+  function drawOnPage() {
+    if (document.getElementById('lh-draw')) return;
+    const dpr = devicePixelRatio || 1, c = document.createElement('canvas'), colours = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff'];
+    c.id = 'lh-draw'; c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+    c.style.cssText = `position:fixed;inset:0;width:${innerWidth}px;height:${innerHeight}px;z-index:2147483646;cursor:crosshair;touch-action:none`;
+    const x = c.getContext('2d'), strokes = [];
+    let cur = null, colour = colours[0], size = 4;
+    const tip = document.createElement('div');
+    tip.textContent = '1–5 colour   [ ] size   ⇧ straight   Z undo   C clear   Esc done';
+    tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483647;background:rgba(20,20,20,.85);color:#fff;font:500 13px -apple-system,system-ui,sans-serif;padding:8px 16px;border-radius:16px;pointer-events:none';
+    const paint = () => {
+      x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, innerWidth, innerHeight); x.lineCap = x.lineJoin = 'round';
+      for (const s of cur ? [...strokes, cur] : strokes) {
+        x.strokeStyle = s.c; x.lineWidth = s.w; x.beginPath();
+        s.p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b)));
+        x.stroke();
+      }
+    };
+    c.addEventListener('pointerdown', (e) => { cur = { c: colour, w: size, p: [[e.clientX, e.clientY]] }; c.setPointerCapture(e.pointerId); tip.remove(); });
+    c.addEventListener('pointermove', (e) => { if (!cur) return; if (e.shiftKey) cur.p = [cur.p[0], [e.clientX, e.clientY]]; else cur.p.push([e.clientX, e.clientY]); paint(); });
+    c.addEventListener('pointerup', () => { if (cur) strokes.push(cur); cur = null; paint(); });
+    const keys = (e) => {
+      const k = e.key.toLowerCase();
+      e.stopPropagation(); e.preventDefault();
+      if (k === 'escape') { c.remove(); tip.remove(); removeEventListener('keydown', keys, true); return; }
+      if (colours[+k - 1]) colour = colours[+k - 1];
+      else if (k === 'z') strokes.pop();
+      else if (k === 'c' || k === 'backspace') strokes.length = 0;
+      else if (k === ']') size = Math.min(24, size + 2);
+      else if (k === '[') size = Math.max(2, size - 2);
+      paint();
+    };
+    addEventListener('keydown', keys, true);
+    document.documentElement.append(c, tip);
+  }
+  addEventListener('keydown', (e) => {
+    if (!settings.drawPage || !e.altKey || e.metaKey || e.ctrlKey || e.code !== 'KeyD' || window.top !== window) return;
+    if (e.target.closest?.('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return; // ⌥D types ∂ there
+    e.preventDefault();
+    drawOnPage();
+  }, true);
+  // ---- Play in mpv: videos Safari cannot play (mkv, some debrid and AIOStreams links) and magnet links ----
+  // Hands the link to Alfred (Home's play: mpv, torrents through Torrent Play). Safari asks once whether this site may open Alfred.
+  // ⌥-click a magnet link to open it the usual way.
+  const toMpv = (link) => { location.href = 'alfred://runtrigger/com.parth.home/play/?argument=' + encodeURIComponent(link); };
+  let mpvBar = null;
+  function offerMpv(link) {
+    if (!settings.playMpv || !/^https?:|^magnet:/i.test(link) || window.top !== window) return;
+    mpvBar?.remove();
+    mpvBar = document.createElement('div');
+    mpvBar.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;display:flex;gap:8px;align-items:center;background:rgba(20,20,20,.92);color:#fff;font:500 13px -apple-system,system-ui,sans-serif;padding:8px 8px 8px 14px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+    const say = document.createElement('span'); say.textContent = 'Safari can’t play this video';
+    const go = document.createElement('button'); go.type = 'button'; go.textContent = '▶ Play in mpv';
+    go.style.cssText = 'border:0;border-radius:9px;padding:6px 12px;background:#0a84ff;color:#fff;font:600 13px -apple-system,system-ui,sans-serif;cursor:pointer';
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Hide';
+    x.style.cssText = 'border:0;background:none;color:#bbb;font:18px -apple-system,system-ui,sans-serif;cursor:pointer;padding:0 6px';
+    go.addEventListener('click', () => { toMpv(link); mpvBar.remove(); });
+    x.addEventListener('click', () => mpvBar.remove());
+    mpvBar.append(say, go, x);
+    document.documentElement.append(mpvBar);
+  }
+  // A video or its <source> fails to load: errors do not bubble, so listen on the way down.
+  addEventListener('error', (e) => {
+    const t = e.target, v = t?.tagName === 'VIDEO' ? t : t?.tagName === 'SOURCE' ? t.closest('video') : null;
+    if (!v) return;
+    const link = v.currentSrc || v.src || t.src || v.querySelector('source')?.src || '';
+    if (link && !link.startsWith('blob:') && (!v.error || v.error.code === 4 || v.error.code === 3 || t.tagName === 'SOURCE')) offerMpv(link);
+  }, true);
+  addEventListener('click', (e) => {
+    if (!settings.playMpv || e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const a = e.target.closest?.('a[href^="magnet:"]');
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    toMpv(a.href);
+  }, true);
 })();
