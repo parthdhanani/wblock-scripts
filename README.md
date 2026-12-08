@@ -90,6 +90,9 @@ Small fixes that work on every site.
 | Independent wikis | ✓ | Fandom, Fextralife and Neoseeker pages open on the community's independent wiki instead (875 wikis, list from [Indie Wiki Buddy](https://github.com/KevinPayravi/indie-wiki-buddy), refreshed weekly). Add `?lh_stay=1` to an address to stay on the original. |
 | Reject cookie pop-ups | ✓ | Clicks **Reject all** in the common consent tools (OneTrust, Cookiebot, Didomi, Quantcast, Usercentrics, Sourcepoint, Google's own and more). Works together with wBlock's Cookie Notices list, which hides the banners. |
 | RSS feed button | ✓ | On pages with feeds, a small frosted RSS button sits at the bottom left (faint until you point at it, then it shows the count). Click it for each feed with **Copy** and **Open**, or **Hide on this site**. Also finds the feeds of YouTube channels, subreddits and GitHub repositories (releases, commits, tags). |
+| Times in your time zone | ✓ | Times like "3 pm EST" or "14:00 UTC" get a dotted underline; point at one to see it in your own time. The page text is never changed. |
+| Draw on the page | ✓ | **⌥D** (or the menu) to draw on any page: **1**–**5** colour, **Z** undo, **C** clear, **Esc** close. |
+| Play in mpv | ✓ | When Safari can't play a video (MKV and similar), a bar offers **▶ Play in mpv**; clicking a magnet link does the same (**⌥-click** opens it normally). Hands the link to Alfred (`alfred://runtrigger/com.parth.home/play/`), so it only works with the author's Alfred workflow; turn it off otherwise. |
 
 It finds videos inside players' hidden structures (shadow DOM), so PiP and speed keys also work on Reddit's player.
 Reddit's feed stops a video once it scrolls off screen, so PiP holds the frame there; on a post page it keeps playing.
@@ -106,7 +109,7 @@ StumbleUpon for Safari. One click takes you to a good site you haven't seen; a t
 
 | Feature | Usage |
 |---|---|
-| Stumble button | A small button at the bottom right of every site; on stumbled pages it becomes the full toolbar. **⌥S** from the keyboard. Hide it on any site you like. |
+| Stumble button | Off by default: turn it on with **Show the floating button on every site** in the wBlock menu. Then a small button sits at the bottom right of every site; **⌥S** from the keyboard; its **×** hides it on that site. On stumbled pages the full toolbar shows either way; **×** on the minimised button stops stumbling in that tab. |
 | Toolbar | Stumble, channel (Learn, Ideas, Tech, World, Art, Play, Make, Videos, Small web, Tools, Calm), like, dislike, save with a note, discussion link, never show this site. Follows you when you click a link to another site. |
 | Page summary | When you land, a card says what the page is: its description, three key points from the text, reading time or video length, and why you got it. Worked out in the page itself; nothing is sent anywhere. |
 | Learns your taste | Likes and dislikes adjust how often each topic and source comes up; about 1 in 8 picks ignores them so you keep discovering. You can see and reset what it learned. |
